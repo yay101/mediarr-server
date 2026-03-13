@@ -266,7 +266,7 @@ func (p *MusicBrainzProvider) Search(query string) ([]database.MediaItem, error)
 func (p *MusicBrainzProvider) saveSearchResults(recordings []MusicBrainzRecording) {
 	for _, recording := range recordings {
 		// Save primary artist
-		var primaryArtistID int64 = 0
+		var primaryArtistID uint32 = 0
 		if len(recording.ArtistCredit) > 0 && recording.ArtistCredit[0].Artist.ID != "" {
 			artist := &database.MusicArtist{
 				Name:        recording.ArtistCredit[0].Artist.Name,
@@ -274,10 +274,9 @@ func (p *MusicBrainzProvider) saveSearchResults(recordings []MusicBrainzRecordin
 				ExternalSrc: "musicbrainz",
 				SortName:    recording.ArtistCredit[0].Artist.SortName,
 			}
-			var err error
-			primaryArtistID, err = p.db.GetOrCreateMusicArtist(artist)
-			if err != nil {
-				continue
+			id, err := p.db.GetOrCreateMusicArtist(artist)
+			if err == nil {
+				primaryArtistID = uint32(id)
 			}
 		}
 
@@ -305,10 +304,11 @@ func (p *MusicBrainzProvider) saveSearchResults(recordings []MusicBrainzRecordin
 				Label:         release.Label,
 			}
 
-			albumID, err := p.db.GetOrCreateMusicAlbum(album)
+			id, err := p.db.GetOrCreateMusicAlbum(album)
 			if err != nil {
 				continue
 			}
+			albumID := uint32(id)
 
 			// Save track
 			if release.Media != nil && len(release.Media) > 0 {
@@ -438,17 +438,16 @@ func (p *MusicBrainzProvider) SearchReleases(query string) ([]database.MediaItem
 	// Save releases to database
 	if p.db != nil {
 		for _, rg := range result.ReleaseGroups {
-			var primaryArtistID int64 = 0
+			var primaryArtistID uint32 = 0
 			if len(rg.ArtistCredit) > 0 && rg.ArtistCredit[0].Artist.ID != "" {
 				artist := &database.MusicArtist{
 					Name:        rg.ArtistCredit[0].Artist.Name,
 					ExternalID:  rg.ArtistCredit[0].Artist.ID,
 					ExternalSrc: "musicbrainz",
 				}
-				var err error
-				primaryArtistID, err = p.db.GetOrCreateMusicArtist(artist)
-				if err != nil {
-					continue
+				id, err := p.db.GetOrCreateMusicArtist(artist)
+				if err == nil {
+					primaryArtistID = uint32(id)
 				}
 			}
 
@@ -487,10 +486,11 @@ func (p *MusicBrainzProvider) SearchReleases(query string) ([]database.MediaItem
 				Label:         label,
 			}
 
-			albumID, err := p.db.GetOrCreateMusicAlbum(album)
+			id, err := p.db.GetOrCreateMusicAlbum(album)
 			if err != nil {
 				continue
 			}
+			albumID := uint32(id)
 
 			// Create a placeholder track for the album
 			track := &database.MusicTrack{

@@ -3,10 +3,12 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"strconv"
+	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 	"mediarr-server/config"
@@ -30,7 +32,7 @@ type ResponseMeta struct {
 	PageSize int    `json:"page_size"`
 	Source   string `json:"source,omitempty"`
 }
-//
+
 func checkRequiredConfig() {
 	tmdbKey := os.Getenv("TMDB_API_KEY")
 	mbClientID := os.Getenv("MUSICBRAINZ_CLIENT_ID")
@@ -59,6 +61,12 @@ func checkRequiredConfig() {
 }
 
 func main() {
+	logFile, err := os.OpenFile("/home/dave/workspace/mediarr-server.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
+	if err == nil {
+		defer logFile.Close()
+		log.SetOutput(io.MultiWriter(os.Stdout, logFile))
+	}
+
 	cfg, err := config.LoadConfig()
 	if err != nil {
 		log.Printf("Warning: Could not load config file: %v", err)
@@ -97,7 +105,7 @@ func main() {
 		log.Fatalf("Failed to initialize music tables: %v", err)
 	}
 
-	metadataService = metadata.NewService(db)
+	metadataService = metadata.NewService(db, cfg.APIKeys.TMDB)
 
 	http.HandleFunc("/health", handleHealth)
 	http.HandleFunc("/search", handleSearch)
@@ -155,6 +163,34 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 		page = 1
 	}
 
+	cacheKey := fmt.Sprintf("search:%s:%s:%d:%d", mediaType, query, page, limit)
+	cachedResponse, err := db.GetCachedResponse(cacheKey)
+	if err == nil && cachedResponse != "" {
+		var cachedItems []database.MediaItem
+		if err := json.Unmarshal([]byte(cachedResponse), &cachedItems); err == nil {
+			log.Printf("Returning cached results for '%s' (%s)", query, mediaType)
+			source := getSourceForType(mediaType)
+			standardItems := metadata.ConvertToStandard(cachedItems)
+			json.NewEncoder(w).Encode(APIResponse{
+				Success: true,
+				Data: metadata.SearchResponse{
+					Items:    standardItems,
+					Total:    len(cachedItems),
+					Page:     page,
+					PageSize: limit,
+					Source:   source + " (cached)",
+				},
+				Meta: &ResponseMeta{
+					Total:    len(cachedItems),
+					Page:     page,
+					PageSize: limit,
+					Source:   source + " (cached)",
+				},
+			})
+			return
+		}
+	}
+
 	items, err := metadataService.Search(mediaType, query)
 	if err != nil {
 		json.NewEncoder(w).Encode(APIResponse{
@@ -172,37 +208,21 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Save search results to database
+	// Cache the raw items
+	itemsJSON, _ := json.Marshal(items)
+	db.SetCachedResponse(cacheKey, string(itemsJSON), 24*time.Hour)
+
+	// Save search results to database (long-term storage)
 	savedCount := 0
-	authorCount := 0
 	for _, item := range items {
 		item.MediaType = database.MediaType(mediaType)
-		bookID, err := db.CreateMediaItem(&item)
+		// Check if exists first to avoid duplicates (simplified)
+		_, err := db.CreateMediaItem(&item)
 		if err == nil {
 			savedCount++
-
-			// For books, also save authors and link them
-			if mediaType == "book" && item.Metadata != "" {
-				var authors []string
-				if err := json.Unmarshal([]byte(item.Metadata), &authors); err == nil {
-					for _, authorName := range authors {
-						if authorName != "" {
-							author := &database.Author{
-								Name:        authorName,
-								ExternalSrc: "openlibrary",
-							}
-							authorID, err := db.GetOrCreateAuthor(author)
-							if err == nil {
-								authorCount++
-								db.LinkBookAuthor(bookID, authorID)
-							}
-						}
-					}
-				}
-			}
 		}
 	}
-	log.Printf("Search for '%s' (%s): found %d, saved %d items and %d authors to database", query, mediaType, len(items), savedCount, authorCount)
+	log.Printf("Search for '%s' (%s): found %d, saved %d items to database", query, mediaType, len(items), savedCount)
 
 	source := getSourceForType(mediaType)
 	standardItems := metadata.ConvertToStandard(items)

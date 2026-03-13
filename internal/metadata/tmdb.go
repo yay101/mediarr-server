@@ -78,9 +78,12 @@ type TMDBSearchTVResponse struct {
 	TotalResults int      `json:"total_results"`
 }
 
-func NewTMDBProvider() *TMDBProvider {
+func NewTMDBProvider(apiKey string) *TMDBProvider {
+	if apiKey == "" {
+		apiKey = os.Getenv("TMDB_API_KEY")
+	}
 	return &TMDBProvider{
-		apiKey: os.Getenv("TMDB_API_KEY"),
+		apiKey: apiKey,
 	}
 }
 

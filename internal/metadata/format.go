@@ -268,6 +268,10 @@ func ConvertItemToStandard(item database.MediaItem) MediaMetadata {
 		Genres:      parseGenres(item.Genres),
 	}
 
+	if item.ExternalSource == "tmdb" {
+		meta.TMDBID = item.ExternalID
+	}
+
 	if item.PosterURL != "" {
 		meta.Poster = &ImageInfo{URL: item.PosterURL}
 	}

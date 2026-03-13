@@ -1,10 +1,10 @@
 server:
-  port: 8080
+  port: 8081
   read_timeout: 30s
   write_timeout: 30s
 
 api_keys:
-  tmdb: ""
+  tmdb: "9194fb1dc161e1b65c112db6506693eb"
   openlibrary: ""
   musicbrainz: ""
   myanimelist: ""

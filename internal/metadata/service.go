@@ -23,13 +23,13 @@ type Service struct {
 	db                  *database.DB
 }
 
-func NewService(db *database.DB) *Service {
+func NewService(db *database.DB, tmdbKey string) *Service {
 	mbProvider := NewMusicBrainzProvider()
 	mbProvider.SetDB(db)
 
 	return &Service{
 		db:                  db,
-		tmdbProvider:        NewTMDBProvider(),
+		tmdbProvider:        NewTMDBProvider(tmdbKey),
 		openLibraryProvider: NewOpenLibraryProvider(),
 		musicBrainzProvider: mbProvider,
 		myanimelistProvider: NewMyAnimeListProvider(),
