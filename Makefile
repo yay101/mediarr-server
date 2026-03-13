@@ -1,0 +1,1 @@
+[{'build': 'go build -o mediarr-server .'}, {'run': 'go run main.go'}, {'test': 'go test -v ./...'}, {'clean': 'rm -f mediarr-server'}, {'deps': 'go mod tidy'}, {'install': 'go install .'}, {'docker-build': 'docker build -t mediarr-server .'}, {'docker-run': 'docker run -p 8080:8080 mediarr-server'}, {'.PHONY': 'build run test clean deps install docker-build docker-run'}]
