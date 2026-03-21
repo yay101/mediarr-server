@@ -19,15 +19,18 @@ type ServerConfig struct {
 	Port         string `mapstructure:"port"`
 	ReadTimeout  string `mapstructure:"read_timeout"`
 	WriteTimeout string `mapstructure:"write_timeout"`
+	AdminKey     string `mapstructure:"admin_key"`
 }
 
 type APIKeysConfig struct {
-	TMDB        string `mapstructure:"tmdb"`
-	OpenLibrary string `mapstructure:"openlibrary"`
-	MusicBrainz string `mapstructure:"musicbrainz"`
-	MyAnimeList string `mapstructure:"myanimelist"`
-	OpenAI      string `mapstructure:"openai"`
-	Anthropic   string `mapstructure:"anthropic"`
+	TMDB            string `mapstructure:"tmdb"`
+	OpenLibrary     string `mapstructure:"openlibrary"`
+	MusicBrainz     string `mapstructure:"musicbrainz"`
+	MALClientID     string `mapstructure:"mal_client_id"`
+	MALClientSecret string `mapstructure:"mal_client_secret"`
+	MALRedirectURL  string `mapstructure:"mal_redirect_url"`
+	OpenAI          string `mapstructure:"openai"`
+	Anthropic       string `mapstructure:"anthropic"`
 }
 
 type DatabaseConfig struct {
@@ -88,4 +91,53 @@ func LoadConfig() (*Config, error) {
 	}
 
 	return &config, nil
+}
+
+type DBProvider interface {
+	GetSetting(key string) (string, error)
+	SetSetting(key, value string) error
+}
+
+func (c *Config) LoadFromDB(db DBProvider) error {
+	if val, err := db.GetSetting("api_keys.tmdb"); err == nil {
+		c.APIKeys.TMDB = val
+	}
+	if val, err := db.GetSetting("api_keys.openai"); err == nil {
+		c.APIKeys.OpenAI = val
+	}
+	if val, err := db.GetSetting("api_keys.anthropic"); err == nil {
+		c.APIKeys.Anthropic = val
+	}
+	if val, err := db.GetSetting("api_keys.musicbrainz"); err == nil {
+		c.APIKeys.MusicBrainz = val
+	}
+	if val, err := db.GetSetting("api_keys.mal_client_id"); err == nil {
+		c.APIKeys.MALClientID = val
+	}
+	if val, err := db.GetSetting("api_keys.mal_client_secret"); err == nil {
+		c.APIKeys.MALClientSecret = val
+	}
+	if val, err := db.GetSetting("api_keys.mal_redirect_url"); err == nil {
+		c.APIKeys.MALRedirectURL = val
+	}
+	if val, err := db.GetSetting("server.port"); err == nil {
+		c.Server.Port = val
+	}
+	if val, err := db.GetSetting("server.admin_key"); err == nil {
+		c.Server.AdminKey = val
+	}
+	return nil
+}
+
+func (c *Config) SaveToDB(db DBProvider) error {
+	db.SetSetting("api_keys.tmdb", c.APIKeys.TMDB)
+	db.SetSetting("api_keys.openai", c.APIKeys.OpenAI)
+	db.SetSetting("api_keys.anthropic", c.APIKeys.Anthropic)
+	db.SetSetting("api_keys.musicbrainz", c.APIKeys.MusicBrainz)
+	db.SetSetting("api_keys.mal_client_id", c.APIKeys.MALClientID)
+	db.SetSetting("api_keys.mal_client_secret", c.APIKeys.MALClientSecret)
+	db.SetSetting("api_keys.mal_redirect_url", c.APIKeys.MALRedirectURL)
+	db.SetSetting("server.port", c.Server.Port)
+	db.SetSetting("server.admin_key", c.Server.AdminKey)
+	return nil
 }

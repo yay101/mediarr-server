@@ -19,6 +19,7 @@ type DB struct {
 
 	mediaItems   *embeddb.Table[MediaItem]
 	apiCache     *embeddb.Table[APICache]
+	settings     *embeddb.Table[Setting]
 	authors      *embeddb.Table[Author]
 	bookAuthors  *embeddb.Table[BookAuthor]
 	musicArtists *embeddb.Table[MusicArtist]
@@ -48,7 +49,7 @@ func (db *DB) getCore() (*embeddb.DB, error) {
 		return db.core, nil
 	}
 
-	opened, err := embeddb.Open(db.path)
+	opened, err := embeddb.Open(db.path, embeddb.OpenOptions{AutoIndex: true})
 	if err != nil {
 		return nil, err
 	}
@@ -62,6 +63,7 @@ func (db *DB) Close() error {
 	db.core = nil
 	db.mediaItems = nil
 	db.apiCache = nil
+	db.settings = nil
 	db.authors = nil
 	db.bookAuthors = nil
 	db.musicArtists = nil
@@ -132,6 +134,69 @@ func (db *DB) APICache() (*embeddb.Table[APICache], error) {
 	}
 	db.apiCache = table
 	return table, nil
+}
+
+func (db *DB) Settings() (*embeddb.Table[Setting], error) {
+	db.mu.RLock()
+	table := db.settings
+	db.mu.RUnlock()
+	if table != nil {
+		return table, nil
+	}
+
+	core, err := db.getCore()
+	if err != nil {
+		return nil, err
+	}
+
+	db.mu.Lock()
+	defer db.mu.Unlock()
+	if db.settings != nil {
+		return db.settings, nil
+	}
+
+	table, err = embeddb.Use[Setting](core, "settings")
+	if err != nil {
+		return nil, err
+	}
+	db.settings = table
+	return table, nil
+}
+
+func (db *DB) GetSetting(key string) (string, error) {
+	table, err := db.Settings()
+	if err != nil {
+		return "", err
+	}
+
+	results, err := table.Query("Key", key)
+	if err != nil || len(results) == 0 {
+		return "", fmt.Errorf("setting %s not found", key)
+	}
+
+	return results[0].Value, nil
+}
+
+func (db *DB) SetSetting(key, value string) error {
+	table, err := db.Settings()
+	if err != nil {
+		return err
+	}
+
+	existing, _ := table.Query("Key", key)
+	if len(existing) > 0 {
+		setting := existing[0]
+		setting.Value = value
+		setting.UpdatedAt = time.Now()
+		return table.Update(setting.ID, &setting)
+	}
+
+	_, err = table.Insert(&Setting{
+		Key:       key,
+		Value:     value,
+		UpdatedAt: time.Now(),
+	})
+	return err
 }
 
 // Wrapper methods to maintain backward compatibility with main.go and other packages

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -60,6 +62,14 @@ func checkRequiredConfig() {
 	}
 }
 
+func generateAPIKey() string {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(b)
+}
+
 func main() {
 	logFile, err := os.OpenFile("/home/dave/workspace/mediarr-server.log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0666)
 	if err == nil {
@@ -105,7 +115,28 @@ func main() {
 		log.Fatalf("Failed to initialize music tables: %v", err)
 	}
 
-	metadataService = metadata.NewService(db, cfg.APIKeys.TMDB)
+	// Override config with database settings
+	if err := cfg.LoadFromDB(db); err != nil {
+		log.Printf("Warning: Could not load settings from database: %v", err)
+	}
+
+	// Handle Admin API Key
+	envAdminKey := os.Getenv("ADMIN_API_KEY")
+	if envAdminKey != "" {
+		cfg.Server.AdminKey = envAdminKey
+		db.SetSetting("server.admin_key", envAdminKey)
+	}
+
+	if cfg.Server.AdminKey == "" {
+		cfg.Server.AdminKey = generateAPIKey()
+		db.SetSetting("server.admin_key", cfg.Server.AdminKey)
+		log.Printf("**************************************************")
+		log.Printf("GENERATED ADMIN API KEY: %s", cfg.Server.AdminKey)
+		log.Printf("Save this key! You will need it for /settings")
+		log.Printf("**************************************************")
+	}
+
+	metadataService = metadata.NewService(db, cfg.APIKeys.TMDB, cfg.APIKeys.MALClientID, cfg.APIKeys.MALClientSecret, cfg.APIKeys.MALRedirectURL)
 
 	http.HandleFunc("/health", handleHealth)
 	http.HandleFunc("/search", handleSearch)
@@ -119,6 +150,7 @@ func main() {
 	http.HandleFunc("/music/artists", handleMusicArtists)
 	http.HandleFunc("/music/artists/", handleArtistAlbums)
 	http.HandleFunc("/music/albums/", handleAlbumTracks)
+	http.HandleFunc("/settings", handleSettings)
 
 	log.Printf("Server starting on port %s", port)
 	log.Fatal(http.ListenAndServe(":"+port, nil))
@@ -153,7 +185,7 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if mediaType == "" {
-		mediaType = "movie"
+		mediaType = "all"
 	}
 
 	if limit == 0 {
@@ -215,7 +247,10 @@ func handleSearch(w http.ResponseWriter, r *http.Request) {
 	// Save search results to database (long-term storage)
 	savedCount := 0
 	for _, item := range items {
-		item.MediaType = database.MediaType(mediaType)
+		// Only set mediaType if it was requested specifically, otherwise use what provider set
+		if mediaType != "all" {
+			item.MediaType = database.MediaType(mediaType)
+		}
 		// Check if exists first to avoid duplicates (simplified)
 		_, err := db.CreateMediaItem(&item)
 		if err == nil {
@@ -413,6 +448,10 @@ func handleAuthors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if limit <= 0 {
+		limit = 20
+	}
+
 	authors, err := db.SearchAuthors(query, limit)
 	if err != nil {
 		json.NewEncoder(w).Encode(APIResponse{
@@ -479,6 +518,10 @@ func handleMusicArtists(w http.ResponseWriter, r *http.Request) {
 			Error:   "query parameter required",
 		})
 		return
+	}
+
+	if limit <= 0 {
+		limit = 20
 	}
 
 	artists, err := db.SearchMusicArtists(query, limit)
@@ -563,4 +606,75 @@ func handleAlbumTracks(w http.ResponseWriter, r *http.Request) {
 			"total":    len(tracks),
 		},
 	})
+}
+
+func handleSettings(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+
+	// Check API Key
+	apiKey := r.Header.Get("X-API-Key")
+	// Also check query param for convenience
+	if apiKey == "" {
+		apiKey = r.URL.Query().Get("api_key")
+	}
+
+	// Get current admin key from DB
+	dbAdminKey, err := db.GetSetting("server.admin_key")
+	if err != nil {
+		// Fallback to environment or generate if not in DB?
+		// For security, if it's not in DB and not in ENV, we should probably fail.
+		// But during bootstrap we ensure it's in DB.
+		log.Printf("Error getting admin key from DB: %v", err)
+	}
+
+	if apiKey == "" || apiKey != dbAdminKey {
+		w.WriteHeader(http.StatusUnauthorized)
+		json.NewEncoder(w).Encode(APIResponse{Success: false, Error: "Unauthorized: Invalid or missing API Key"})
+		return
+	}
+
+	if r.Method == "GET" {
+		table, err := db.Settings()
+		if err != nil {
+			json.NewEncoder(w).Encode(APIResponse{Success: false, Error: err.Error()})
+			return
+		}
+
+		var settings []database.Setting
+		table.Scan(func(s database.Setting) bool {
+			settings = append(settings, s)
+			return true
+		})
+
+		json.NewEncoder(w).Encode(APIResponse{
+			Success: true,
+			Data:    settings,
+		})
+		return
+	}
+
+	if r.Method == "POST" {
+		var req struct {
+			Key   string `json:"key"`
+			Value string `json:"value"`
+		}
+
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			json.NewEncoder(w).Encode(APIResponse{Success: false, Error: "invalid request body"})
+			return
+		}
+
+		if err := db.SetSetting(req.Key, req.Value); err != nil {
+			json.NewEncoder(w).Encode(APIResponse{Success: false, Error: err.Error()})
+			return
+		}
+
+		json.NewEncoder(w).Encode(APIResponse{
+			Success: true,
+			Data:    map[string]string{"status": "updated"},
+		})
+		return
+	}
+
+	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 }

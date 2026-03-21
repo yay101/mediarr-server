@@ -23,7 +23,7 @@ type Service struct {
 	db                  *database.DB
 }
 
-func NewService(db *database.DB, tmdbKey string) *Service {
+func NewService(db *database.DB, tmdbKey, malClientID, malClientSecret, malRedirectURL string) *Service {
 	mbProvider := NewMusicBrainzProvider()
 	mbProvider.SetDB(db)
 
@@ -32,11 +32,15 @@ func NewService(db *database.DB, tmdbKey string) *Service {
 		tmdbProvider:        NewTMDBProvider(tmdbKey),
 		openLibraryProvider: NewOpenLibraryProvider(),
 		musicBrainzProvider: mbProvider,
-		myanimelistProvider: NewMyAnimeListProvider(),
+		myanimelistProvider: NewMyAnimeListProvider(malClientID, malClientSecret, malRedirectURL),
 	}
 }
 
 func (m *Service) Search(mediaType, query string) ([]database.MediaItem, error) {
+	if mediaType == "all" {
+		return m.SearchAll(query)
+	}
+
 	var items []database.MediaItem
 	var err error
 
@@ -60,6 +64,33 @@ func (m *Service) Search(mediaType, query string) ([]database.MediaItem, error) 
 	}
 
 	return items, err
+}
+
+func (m *Service) SearchAll(query string) ([]database.MediaItem, error) {
+	type result struct {
+		items []database.MediaItem
+		err   error
+	}
+
+	types := []string{"movie", "tv", "book", "music", "manga"}
+	resChan := make(chan result, len(types))
+
+	for _, t := range types {
+		go func(mediaType string) {
+			items, err := m.Search(mediaType, query)
+			resChan <- result{items, err}
+		}(t)
+	}
+
+	var allItems []database.MediaItem
+	for i := 0; i < len(types); i++ {
+		res := <-resChan
+		if res.err == nil {
+			allItems = append(allItems, res.items...)
+		}
+	}
+
+	return allItems, nil
 }
 
 func (m *Service) GetByID(mediaType, id string) (*database.MediaItem, error) {

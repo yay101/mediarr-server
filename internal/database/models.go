@@ -49,6 +49,13 @@ type APICache struct {
 	CreatedAt time.Time
 }
 
+type Setting struct {
+	ID        uint32    `db:"id,primary"`
+	Key       string    `db:"index,unique"`
+	Value     string    `json:"value"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type Author struct {
 	ID             uint32 `db:"id,primary" json:"id"`
 	Name           string `db:"index" json:"name"`

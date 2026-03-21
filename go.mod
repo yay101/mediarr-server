@@ -5,7 +5,8 @@ go 1.24.9
 require (
 	github.com/mattn/go-sqlite3 v1.14.34
 	github.com/spf13/viper v1.21.0
-	github.com/yay101/embeddb v0.3.0
+	github.com/yay101/embeddb v0.6.1
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (
